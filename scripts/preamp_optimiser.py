@@ -59,14 +59,14 @@ BASS_BOOST_711 = 8
 CONFIGS = {
     "presets/soundguys": {
         "measurement": "SoundGuys (main eq, ANC Off)",
-        "signature": "reconstructed.csv",
+        "signature": "main.csv",
         "target": TARGET_5128,
         "bass_boost": BASS_BOOST_5128 + BASS_BOOST,
         "recommended": True,
     },
     "presets/rtings": {
         "measurement": "RTINGS (main eq, ANC Off)",
-        "signature": "reconstructed.csv",
+        "signature": "main.csv",
         "target": TARGET_5128,
         "bass_boost": BASS_BOOST_5128 + BASS_BOOST,
     },
@@ -82,14 +82,14 @@ CONFIGS = {
     },
     "presets_app/soundguys": {
         "measurement": "SoundGuys (main eq, ANC Off)",
-        "signature": "reconstructed.csv",
+        "signature": "main.csv",
         "target": TARGET_5128,
         "bass_boost": BASS_BOOST_5128 + BASS_BOOST,
         "is_app": True,
     },
     "presets_app/rtings": {
         "measurement": "RTINGS (main eq, ANC Off)",
-        "signature": "reconstructed.csv",
+        "signature": "main.csv",
         "target": TARGET_5128,
         "bass_boost": BASS_BOOST_5128 + BASS_BOOST,
         "is_app": True,
