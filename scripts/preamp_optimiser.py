@@ -1,28 +1,22 @@
-"""
-AutoEq behaves quite differently based on different preamp values. This is a
-simple script that brute-forces the best preamp for all generated EQs
-"""
+"""Regenerate the built-in presets with a full preamp sweep or a fast joint fit."""
 
+import argparse
 import json
-import multiprocessing
-import shutil
-import subprocess
-import threading
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import os
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from contextlib import redirect_stdout
+from copy import deepcopy
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
-import pandas as pd
+import yaml
+from autoeq.constants import DEFAULT_BIQUAD_OPTIMIZATION_F_STEP
+from autoeq.frequency_response import FrequencyResponse
+from autoeq.peq import OptimizationFinished, OptimizationHistory, PEQ
+from matplotlib import use
+from scipy.optimize import fmin_slsqp
 from tqdm import tqdm
-
-# Add to AutoEq/autoeq/peq.py, at the end of PEQ::optimise()
-# ```python
-#         print(f'LOSS={np.min(self.history.loss)}', flush=True)`
-# ```
-PATCHED_AUTOEQ = True
-
-_json_data: dict = {}  # config_key -> entry dict, populated at startup
-_json_file_lock = threading.Lock()  # serialises writes to DATA_JSON
 
 ROOT = Path(__file__).resolve().parent.parent
 AUTOEQ_DIR = Path(ROOT, "AutoEq")
@@ -35,6 +29,7 @@ DATA_JSON = Path(ROOT, "web", "data.json")
 MIN_PREAMP = -6
 MAX_PREAMP = 3
 STEP = 0.1
+FS = 44100
 
 # Personal preferences
 # --------------------
@@ -114,47 +109,16 @@ CONFIGS = {
 }
 
 
-def calculate_parametric(df, preamp):
-    df["parametric_equalized_raw"] = df["raw"] + df["parametric_eq"] - preamp
-    df["parametric_equalized_smoothed"] = df["smoothed"] + df["parametric_eq"] - preamp
-
-    df["parametric_error"] = df["error"] + df["parametric_eq"] - preamp
-    df["parametric_error_smoothed"] = (
-        df["error_smoothed"] + df["parametric_eq"] - preamp
-    )
-
-    return df
-
-
-def parse_loss(lines):
-    for line in lines:
-        if line.startswith("LOSS="):
-            return float(line.split("=")[1])
-    raise ValueError("LOSS not found in output:\n" + "\n".join(lines))
-
-
-def _build_json_output() -> dict:
-    out: dict = {"presets": [], "presets_app": []}
-    for key, entry in _json_data.items():
-        folder = key.split("/", 1)[0]
-        if folder in out and "text" in entry:
-            out[folder].append(entry)
-    return out
-
-
-def init_json_data() -> None:
-    """Populate _json_data from existing .txt files on disk. Call once before threads start."""
+def load_preset_entries() -> dict:
+    entries = {}
     seen: dict = {"presets": set(), "presets_app": set()}
     for config_key, config in CONFIGS.items():
         folder, stem = config_key.split("/", 1)
         filename = stem + ".txt"
-        txt_path = Path(ROOT, folder, filename)
         entry: dict = {"name": filename}
         if config.get("recommended"):
             entry["recommended"] = True
-        if txt_path.exists():
-            entry["text"] = txt_path.read_text().strip()
-        _json_data[config_key] = entry
+        entries[config_key] = entry
         seen[folder].add(filename)
 
     # Any extra .txt files not covered by CONFIGS
@@ -162,179 +126,260 @@ def init_json_data() -> None:
         for txt_path in sorted(Path(ROOT, folder).glob("*.txt")):
             if txt_path.name not in seen[folder]:
                 key = f"{folder}/_extra_{txt_path.stem}"
-                _json_data[key] = {
+                entries[key] = {
                     "name": txt_path.name,
                     "text": txt_path.read_text().strip(),
                 }
+    return entries
 
 
-def flush_json_file() -> None:
-    """Write _json_data to DATA_JSON. Must be called under _json_file_lock."""
-    tmp = DATA_JSON.with_suffix(f".{threading.get_ident()}.tmp")
-    tmp.write_text(json.dumps(_build_json_output(), indent=2))
+def write_preset_data(entries) -> None:
+    data: dict = {"presets": [], "presets_app": []}
+    for key, entry in entries.items():
+        folder = key.split("/", 1)[0]
+        data[folder].append(entry)
+    tmp = DATA_JSON.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, indent=2))
     tmp.replace(DATA_JSON)
 
 
-def extract_target(results_dir: Path, measurement: str) -> list:
-    """Returns 512 dB values (equalization) at log-spaced frequencies
-    matching the web visualiser"""
-    df = pd.read_csv(Path(results_dir, measurement, f"{measurement}.csv"))
-    freqs = np.geomspace(20, 20000, 512)
-    vals = np.interp(freqs, df["frequency"].values, df["equalization"].values)
-    return [round(float(v), 2) for v in vals]
+def prepare_response(config):
+    measurement = config["measurement"]
+    response = FrequencyResponse.read_csv(MEASUREMENTS_DIR / f"{measurement}.csv")
+    target = FrequencyResponse.read_csv(config["target"])
+    target.interpolate()
+    target.center()
 
+    signature = None
+    if "signature" in config:
+        signature = FrequencyResponse.read_csv(SIGNATURES_DIR / config["signature"])
+        if len(signature.error):
+            signature.raw = signature.error
+        signature.interpolate()
+        signature.center()
 
-def run(
-    results,
-    preamp=0,
-    signature=None,
-    target=None,
-    measurement=None,
-    bass_boost=0,
-    is_app=False,
-    # Ignore other metadata
-    **kwargs,
-):
-    results_dir = Path(ROOT, "results_app" if is_app else "results")
-    pex_config = Path(PEX_DIR, f"fairbuds{'_app' if is_app else ''}.yaml")
-    input_file = Path(MEASUREMENTS_DIR, f"{measurement}.csv")
-
-    cmd = [
-        str(Path(AUTOEQ_DIR, ".venv", "bin", "python")),
-        "-m",
-        "autoeq",
-        f"--input-file={input_file}",
-        f"--output-dir={results_dir}",
-        f"--target={target}",
-        # Tops out at around 16kHz
-        "--max-gain=16",
-        "--parametric-eq",
-        f"--parametric-eq-config={pex_config}",
-        # The sound signature is already reconstructed, no need for smoothing
-        "--sound-signature-smoothing-window-size=0",
-        # Based on Android's report in Developer Options
-        "--fs=44100",
-        f"--bass-boost={bass_boost}",
-        f"--treble-boost={TREBLE_BOOST}",
-        f"--preamp={preamp:.1f}",
-        "--thread-count=1",
-        # "--standardize-input",
-    ]
-    if signature:
-        cmd.append(f"--sound-signature={Path(SIGNATURES_DIR, signature)}")
-    proc = subprocess.Popen(
-        cmd,
-        cwd=AUTOEQ_DIR,
-        env={"VIRTUAL_ENV": str(Path(AUTOEQ_DIR, ".venv"))},
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
+    response.process(
+        target=target,
+        min_mean_error=True,
+        sound_signature=signature,
+        sound_signature_smoothing_window_size=0,
+        fs=FS,
+        bass_boost_gain=config["bass_boost"],
+        treble_boost_gain=TREBLE_BOOST,
+        max_gain=16,
     )
-    output = proc.communicate()[0].decode("utf-8")
-
-    if PATCHED_AUTOEQ:
-        loss = parse_loss(output.splitlines())
-    else:
-        df = pd.read_csv(Path(results_dir, measurement, f"{measurement}.csv"))
-        df = calculate_parametric(df, preamp)
-
-        # The Fairbuds are not really capable of producing sound above 16kHz
-        loss = df[(df["frequency"] <= 16000)]["parametric_error_smoothed"].std()
-    results.append((loss, preamp))
-    return results
+    return response
 
 
-def extract_error(results_dir, measurement, preamp):
-    df = pd.read_csv(Path(results_dir, measurement, f"{measurement}.csv"))
-    df["parametric_error_smoothed"] = (
-        df["error_smoothed"] + df["parametric_eq"] - preamp
+class Fit(NamedTuple):
+    preamp: float
+    loss: float
+    peq: PEQ
+
+
+class JointPEQ(PEQ):
+    """Fit the preamp offset analytically at each filter evaluation."""
+
+    def _optimizer_loss(self, params, parse=True):
+        if parse:
+            self._parse_optimizer_params(params)
+        target = self.target
+        residual = self.fr - target
+        # Match AutoEq's treatment of frequencies above 10 kHz.
+        residual[self._10k_ix:] = residual[self._10k_ix:].mean()
+        offset = residual[self._min_f_ix:self._max_f_ix].mean()
+        self.preamp = float(np.clip(offset, MIN_PREAMP, MAX_PREAMP))
+        self.target = target + self.preamp
+        try:
+            return super()._optimizer_loss(params, parse=False)
+        finally:
+            self.target = target
+
+    def _callback(self, params):
+        self._parse_optimizer_params(params)
+        super()._callback(params)
+
+    def fit(self, starting_offset=0.0, initial_params=None):
+        bounds = self._init_optimizer_bounds()
+        if not bounds:
+            loss = self._optimizer_loss(None, parse=False)
+            return Fit(self.preamp, loss, self)
+
+        if initial_params is None:
+            target = self.target
+            self.target = target + starting_offset
+            try:
+                initial_params = self._init_optimizer_params()
+            finally:
+                self.target = target
+
+        self.history = OptimizationHistory()
+        try:
+            params = fmin_slsqp(
+                self._optimizer_loss,
+                initial_params,
+                bounds=bounds,
+                callback=self._callback,
+                iter=500,
+                iprint=0,
+            )
+        except OptimizationFinished:
+            params = self.history.params[np.argmin(self.history.loss)]
+        loss = self._optimizer_loss(params)
+        if self.history.loss:
+            best_index = np.argmin(self.history.loss)
+            if self.history.loss[best_index] < loss:
+                loss = self._optimizer_loss(self.history.params[best_index])
+        return Fit(self.preamp, loss, self)
+
+
+def sweep_preamp(response, eq_config):
+    best = None
+    steps = int(round((MAX_PREAMP - MIN_PREAMP) / STEP, 8))
+    # Older local AutoEq patches may still print each trial loss.
+    with open(os.devnull, "w") as log, redirect_stdout(log):
+        for i in range(steps + 1):
+            preamp = round(MIN_PREAMP + i * STEP, 8)
+            # AutoEq fills in filter defaults in place.
+            (peq,) = response.optimize_parametric_eq(deepcopy(eq_config), FS, preamp=preamp)
+            loss = peq._optimizer_loss(None, parse=False)
+            if np.isfinite(loss) and (best is None or loss < best.loss):
+                best = Fit(preamp, loss, peq)
+    if best is None:
+        raise ValueError(f"No valid parametric EQ fit for {response.name}")
+    return best
+
+
+def exported_loss(fit, target, eq_config):
+    """Score the filter values at the precision written by AutoEq."""
+    config = fit.peq.to_dict()
+    config["optimizer"] = eq_config.get("optimizer", {})
+    for filt in config["filters"]:
+        filt["fc"] = float(f"{filt['fc']:.0f}")
+        filt["gain"] = float(f"{filt['gain']:.1f}")
+        filt["q"] = float(f"{filt['q']:.2f}")
+    exported = PEQ.from_dict(
+        config, target.frequency, FS, target=target.equalization + fit.preamp
     )
-    df = df[["frequency", "parametric_error_smoothed"]].rename(
-        columns={"parametric_error_smoothed": "raw"}
+    return exported._optimizer_loss(None, parse=False)
+
+
+def fit_preamp(response, eq_config, mode="full"):
+    target = FrequencyResponse(
+        name="optimizer", frequency=response.frequency, equalization=response.equalization
     )
-    df = df.round(2)
-    df.to_csv(
-        Path(results_dir, measurement, f"{measurement} fine-tuning.csv"), index=False
+    target.interpolate(f_step=DEFAULT_BIQUAD_OPTIMIZATION_F_STEP)
+    joint_config = deepcopy(eq_config)
+    optimizer = joint_config.setdefault("optimizer", {})
+    if optimizer.get("min_std") is None:
+        # AutoEq treats null as its default early-stopping threshold.
+        optimizer["min_std"] = 0
+
+    def new_joint_eq():
+        return JointPEQ.from_dict(joint_config, target.frequency, FS, target=target.equalization)
+
+    peq = new_joint_eq()
+    fits = [peq.fit(starting_offset=float(np.clip(0, MIN_PREAMP, MAX_PREAMP)))]
+    if any(filt.optimize_fc or filt.optimize_q for filt in peq.filters):
+        # Free frequencies or Q can lead the solver to different local minima.
+        for offset in (MIN_PREAMP, MAX_PREAMP):
+            fits.append(new_joint_eq().fit(starting_offset=offset))
+
+    if mode == "full":
+        sweep = sweep_preamp(response, eq_config)
+        fits.append(sweep)
+        if sweep.peq.history is not None:
+            history = sweep.peq.history
+            if history.params:
+                seed = history.params[np.argmin(history.loss)]
+                fits.append(new_joint_eq().fit(initial_params=seed))
+
+    winner = min(
+        ((exported_loss(fit, target, eq_config), fit) for fit in fits if np.isfinite(fit.loss)),
+        key=lambda scored: scored[0],
+        default=None,
     )
-    # The Fairbuds are not really capable of producing sound above 16kHz
-    return df
+    if winner is None:
+        raise ValueError(f"No valid parametric EQ fit for {response.name}")
+    loss, best = winner
+    curve = FrequencyResponse(name="PEQ", frequency=best.peq.f, raw=best.peq.fr)
+    curve.interpolate(f=response.frequency)
+    response.parametric_eq = curve.raw
+    return best.preamp, loss, [best.peq]
 
 
-def optimise_preamp(name, config, position=0):
-    results = []
-    current_preamp = MIN_PREAMP
-
-    best_std = float("inf")
-    best_preamp = None
-
-    # Location settings
+def optimise_preamp(config, mode):
+    use("Agg")
+    measurement = config["measurement"]
     is_app = config.get("is_app", False)
-    results_dir = Path(ROOT, "results_app" if is_app else "results")
-    src = Path(
-        results_dir, config["measurement"], f"{config['measurement']} ParametricEQ.txt"
+    pex_config = PEX_DIR / ("fairbuds_app.yaml" if is_app else "fairbuds.yaml")
+    eq_config = yaml.safe_load(pex_config.read_text())
+    response = prepare_response(config)
+    preamp, loss, peqs = fit_preamp(response, eq_config, mode)
+
+    results_dir = ROOT / ("results_app" if is_app else "results") / measurement
+    results_dir.mkdir(parents=True, exist_ok=True)
+    eq_path = results_dir / f"{measurement} ParametricEQ.txt"
+    csv_path = results_dir / f"{measurement}.csv"
+    response.write_eqapo_graphic_eq(
+        results_dir / f"{measurement} GraphicEQ.txt", preamp=preamp
     )
-    dst = Path(ROOT, name + ".txt")
-
-    pbar = tqdm(
-        total=int((MAX_PREAMP - current_preamp) / STEP) + 1,
-        desc=name,
-        unit="step",
-        position=position,
-        leave=True,
+    response.write_eqapo_parametric_eq(eq_path, peqs)
+    response.write_csv(csv_path)
+    response.plot(
+        show_fig=False, close_fig=True, file_path=results_dir / f"{measurement}.png"
     )
-    while current_preamp <= MAX_PREAMP:
-        results = run(results, current_preamp, **config)
-        std = results[-1][0]
-        if std < best_std:
-            best_std = std
-            best_preamp = current_preamp
-            # Allow testing while we wait — update .txt for Python CLI and data.json for web
-            shutil.copy(src, dst)
-            with _json_file_lock:
-                entry = _json_data[name]
-                entry["text"] = dst.read_text().strip()
-                entry["preamp"] = best_preamp
-                entry["target"] = extract_target(results_dir, config["measurement"])
-                flush_json_file()
-        pbar.set_postfix(preamp=f"{best_preamp:.1f} dB", loss=f"{best_std:.2f}")
-        pbar.update(1)
-        current_preamp = round(current_preamp + STEP, 2)
-    pbar.close()
+    response.write_readme(results_dir / "README.md", parametric_peqs=peqs)
 
-    # Final run with optimal preamp to ensure results CSV reflects optimal settings
-    results = run(results, best_preamp, **config)
-    shutil.copy(src, dst)
-    with _json_file_lock:
-        entry = _json_data[name]
-        entry["text"] = dst.read_text().strip()
-        entry["preamp"] = best_preamp
-        entry["target"] = extract_target(results_dir, config["measurement"])
-        flush_json_file()
+    # Use the same rounded response values as the results CSV.
+    saved = FrequencyResponse.read_csv(csv_path)
+    residual = FrequencyResponse(
+        name=measurement,
+        frequency=saved.frequency,
+        raw=saved.error_smoothed + saved.parametric_eq - preamp,
+    )
+    residual.write_csv(results_dir / f"{measurement} fine-tuning.csv")
+    freqs = np.geomspace(20, 20000, 512)
+    target = np.interp(freqs, saved.frequency, saved.equalization)
+    return preamp, loss, eq_path.read_text(), [round(float(v), 2) for v in target]
 
-    # Extract the error for Wavelet fine-tuning
-    extract_error(results_dir, config["measurement"], best_preamp)
 
-    return name, best_preamp, best_std
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--mode",
+        choices=("full", "fast"),
+        default="full",
+        help="full searches the preamp grid and refines the winner; fast uses only joint fits",
+    )
+    args = parser.parse_args()
+    entries = load_preset_entries()
+    results = {}
+    presets = {}
+    workers = min(len(CONFIGS), max(1, (os.cpu_count() or 1) - 3))
+    with ProcessPoolExecutor(max_workers=workers) as executor:
+        futures = {
+            executor.submit(optimise_preamp, config, args.mode): name
+            for name, config in CONFIGS.items()
+        }
+        for future in tqdm(as_completed(futures), total=len(futures), unit="preset"):
+            name = futures[future]
+            preamp, loss, preset_text, target = future.result()
+            results[name] = (preamp, loss)
+            presets[name] = preset_text
+            entries[name].update(text=preset_text.strip(), preamp=preamp, target=target)
+
+    for name, preset_text in presets.items():
+        preset_path = ROOT / f"{name}.txt"
+        preset_path.parent.mkdir(parents=True, exist_ok=True)
+        preset_path.write_text(preset_text)
+    write_preset_data(entries)
+
+    print("=== Results ===")
+    for name in CONFIGS:
+        preamp, loss = results[name]
+        print(f"  {name}: preamp={preamp:.3f} dB, loss={loss:.4f}")
 
 
 if __name__ == "__main__":
-    init_json_data()
-    with _json_file_lock:
-        flush_json_file()  # initial write from existing .txt files on disk
-
-    workers = max(1, multiprocessing.cpu_count() - 3)
-    with ThreadPoolExecutor(max_workers=workers) as executor:
-        futures = {
-            executor.submit(optimise_preamp, name, config, i): name
-            for i, (name, config) in enumerate(CONFIGS.items())
-        }
-        results = {}
-        for future in as_completed(futures):
-            name, preamp, std = future.result()
-            results[name] = (preamp, std)
-
-    # Print blank lines to clear past the tqdm bars
-    print("\n" * len(CONFIGS))
-    print("=== Results ===")
-    for name in CONFIGS.keys():
-        preamp, loss = results[name]
-        print(f"  {name}: preamp={preamp:.1f} dB, loss={loss:.2f}")
+    main()

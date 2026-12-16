@@ -147,15 +147,21 @@ python -m autoeq \
 
 For bass boost, I use the default on the AutoEq [web app](https://autoeq.app/) for the given target – 6.5 dB for the JM-1 target and 8 dB for the AutoEq in-ear target.
 
-The max gain and preamp settings significantly affect the output of the optimiser. I got best results by brute-forcing all reasonable values and keeping the one with the lowest loss reported by the optimiser; see `preamp_optimiser.py`.
-
 ### Regenerating built-in presets
 
-Modify AutoEq based on the comment on `PATCHED_AUTOEQ` in `preamp_optimiser.py`, then run:
+After installing AutoEq in its virtual environment, run this from the Fairbuds repository root.
 
 ```bash
-python scripts/preamp_optimiser.py
+AutoEq/.venv/bin/python scripts/preamp_optimiser.py --mode full
 ```
+
+Full mode sweeps the preamp range in 0.1 dB steps and also fits preamp and filter
+parameters jointly. Fast mode (`--mode fast`) uses one joint fit for fixed
+frequencies and Q, or three starting offsets when either can vary.
+
+Both modes use the filter bounds in `pex/`, compare finalists at the exported
+gain and Q precision, and write the winning fits to
+`results/`, `results_app/`, the preset folders, and `web/data.json`.
 
 ## Protocol
 
