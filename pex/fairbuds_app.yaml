@@ -1,15 +1,15 @@
 # App-equivalent EQ configuration for Fairbuds
 optimizer:
-  max_f: 10000
+  max_f: 12000
   max_time: null  # Letting optimizer finish since this is probably for a one-off custom optimization, not for API
   min_change_rate: null  # Letting optimizer finish
   min_std: null  # Letting optimizer finish
 filter_defaults:
   min_gain: -10
   max_gain: 10
-  # Guessed based on the Fairbuds XL default
-  min_q: 0.7136
-  max_q: 0.7136
+  # Extracted from v65 firmware
+  min_q: 0.75
+  max_q: 0.75
 filters:
   - type: PEAKING
     fc: 60
