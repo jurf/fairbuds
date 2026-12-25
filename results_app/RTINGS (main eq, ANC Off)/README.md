@@ -2,18 +2,22 @@
 See [usage instructions](https://github.com/jaakkopasanen/AutoEq#usage) for more options and info.
 
 ### Parametric EQs
-Apply preamp of -8.9 dB when using parametric equalizer.
+Apply preamp of -9.8 dB when using parametric equalizer.
 
-|   # | Type    |   Fc (Hz) |    Q |   Gain (dB) |
-|-----|---------|-----------|------|-------------|
-|   1 | Peaking |        60 | 0.75 |         0.9 |
-|   2 | Peaking |       100 | 0.75 |         2   |
-|   3 | Peaking |       230 | 0.75 |        -8.4 |
-|   4 | Peaking |       500 | 0.75 |         2.3 |
-|   5 | Peaking |      1100 | 0.75 |        -4.6 |
-|   6 | Peaking |      2400 | 0.75 |         3.3 |
-|   7 | Peaking |      5400 | 0.75 |        -5.8 |
-|   8 | Peaking |     12000 | 0.75 |        10   |
+|   # | Type    |   Fc (Hz) |   Q |   Gain (dB) |
+|-----|---------|-----------|-----|-------------|
+|   1 | Peaking |        60 | 0.7 |        -0.8 |
+|   2 | Peaking |       100 | 0.7 |         4.6 |
+|   3 | Peaking |       230 | 0.7 |        -6.7 |
+|   4 | Peaking |       500 | 0.7 |         5.5 |
+|   5 | Peaking |      1100 | 0.7 |        -2.1 |
+|   6 | Peaking |      2400 | 0.7 |         4.1 |
+|   7 | Peaking |      5400 | 0.7 |        -1.8 |
+|   8 | Peaking |     12000 | 0.7 |        10   |
 
 ### Graphs
 ![](./RTINGS%20(main%20eq,%20ANC%20Off).png)
+
+### Fairbuds gain
+
+The custom preset applies a fixed -5 dB preamp. The modeled peak gain with that preamp is +4.73 dB.

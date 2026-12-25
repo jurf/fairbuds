@@ -156,12 +156,22 @@ AutoEq/.venv/bin/python scripts/preamp_optimiser.py --mode full
 ```
 
 Full mode sweeps the preamp range in 0.1 dB steps and also fits preamp and filter
-parameters jointly. Fast mode (`--mode fast`) uses one joint fit for fixed
-frequencies and Q, or three starting offsets when either can vary.
+parameters jointly. Fast mode (`--mode fast`) skips the sweep. Both modes use
+the filter bounds in `pex/` and give the response full weight through 10 kHz.
+The weight tapers to zero at 15 kHz, so the 12 kHz band is still scored at
+each frequency across its peak.
 
-Both modes use the filter bounds in `pex/`, compare finalists at the exported
-gain and Q precision, and write the winning fits to
-`results/`, `results_app/`, the preset folders, and `web/data.json`.
+The generator snaps Q to 0.1 steps, refits gains and preamp, and tries nearby
+Q values where the profile allows it. It scores the resulting filters with gains
+rounded to 0.1 dB and writes those settings to `results/`, `results_app/`, the
+preset folders, and `web/data.json`.
+
+The Fairbuds custom preset applies a fixed −5 dB preamp. The generator reports
+the modeled peak gain after that attenuation using the exported filters.
+A positive peak shows how much upstream attenuation a full-scale tone at that
+frequency would need to stay within digital headroom in the filter model.
+The fitted offset aligns the target for comparison, and the `Preamp:` line in
+the parametric EQ export is for software EQ playback.
 
 ## Protocol
 

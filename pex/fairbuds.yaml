@@ -1,6 +1,7 @@
 # Extended EQ configuration for Fairbuds
 optimizer:
-  max_f: 10000
+  # The preset generator tapers the loss from 10 kHz to this cutoff.
+  max_f: 15000
   max_time: null  # Letting optimizer finish since this is probably for a one-off custom optimization, not for API
   min_change_rate: null  # Letting optimizer finish
   min_std: null  # Letting optimizer finish
@@ -8,8 +9,8 @@ filter_defaults:
   min_gain: -12
   max_gain: 13.5
   min_q: 0.1
-  # The optimiser tends to misbehave with higher Q values than the default 6
-  # max_q: 25.5
+  # Widening this to 25.5 did not improve average fit below 10 kHz.
+  max_q: 6.0
 filters:
   - type: PEAKING
     fc: 60

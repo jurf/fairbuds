@@ -1,4 +1,4 @@
-// Fairbuds Web Bluetooth — QXW Protocol Implementation
+// Fairbuds Web Bluetooth – QXW Protocol Implementation
 // Based on PROTOCOL.md
 
 (function () {
@@ -34,7 +34,7 @@
   const RESPONSE_TIMEOUT = 5000;
 
   // =========================================================================
-  // Preset Loading (from presets/ and presets_app/ directories — AutoEQ format)
+  // Preset Loading (from presets/ and presets_app/ directories – AutoEQ format)
   // =========================================================================
 
   // Loaded at runtime from data.json
@@ -417,10 +417,10 @@
       const ok = await connectToDevice(picked);
       if (!ok) {
         log(
-          "That Fairbuds entry didn't have the EQ service — please try again, or choose the other entry."
+          "That Fairbuds entry didn't have the EQ service – please try again, or choose the other entry."
         );
         statusEl.textContent =
-          "Could not connect — please try again, or choose the other Fairbuds entry";
+          "Could not connect – please try again, or choose the other Fairbuds entry";
         statusEl.className = "error";
         connectBtn.disabled = false;
 
@@ -429,7 +429,7 @@
 
       connected = true;
       statusEl.textContent =
-        "Connected" + (device.name ? ` — ${device.name}` : "");
+        "Connected" + (device.name ? ` – ${device.name}` : "");
       statusEl.className = "connected";
       connectBtn.disabled = false;
       connectBtn.style.display = "none";
@@ -524,7 +524,7 @@
 
   const Q_MIN = 0.1;
   const Q_MAX = 25.5;
-  const Q_CENTER = 0.7; // knob midpoint — equal log resolution on either side
+  const Q_CENTER = 0.7; // knob midpoint – equal log resolution on either side
   const KNOB_START_DEG = 225; // clockwise from 12 o'clock (~7 o'clock position)
   const KNOB_SWEEP_DEG = 270; // total arc sweep
 
@@ -607,7 +607,7 @@
     svg.setAttribute("aria-valuenow", (DEFAULT_Q / 10).toFixed(1));
     svg.setAttribute("tabindex", "0");
 
-    // Background track — full sweep, dimmed
+    // Background track – full sweep, dimmed
     const track = document.createElementNS(ns, "path");
     track.setAttribute("d", describeArc(cx, cy, r, KNOB_START_DEG, KNOB_SWEEP_DEG));
     track.setAttribute("fill", "none");
@@ -615,7 +615,7 @@
     track.setAttribute("stroke-width", "1");
     track.setAttribute("stroke-linecap", "round");
 
-    // Value arc — accent-colored, from start to current value
+    // Value arc – accent-colored, from start to current value
     const fill = document.createElementNS(ns, "path");
     fill.setAttribute("id", `knob-fill-${i}`);
     fill.setAttribute("fill", "none");
@@ -632,7 +632,7 @@
     svg.appendChild(track);
     svg.appendChild(fill);
 
-    // Value text centred in the knob — styled like db-val
+    // Value text centred in the knob – styled like db-val
     const qText = document.createElementNS(ns, "text");
     qText.setAttribute("id", `knob-text-${i}`);
     qText.setAttribute("x", cx);
@@ -824,14 +824,14 @@
   // Flat 512-element array of dB values for the active preset's ideal target,
   // aligned 1:1 with the freqs array built in drawEQ. null when no preset active.
   let currentPresetTarget = null;
-  // Optimisation preamp for the active preset (dB) — shifts the target curve.
+  // Optimisation preamp for the active preset (dB) – shifts the target curve.
   let currentPresetPreamp = 0;
 
   let vizCanvas = null;
   let vizDirty = false;
   let vizHoverX = null;
 
-  // Peaking biquad magnitude response (Audio EQ Cookbook — RBJ).
+  // Peaking biquad magnitude response (Audio EQ Cookbook – RBJ).
   // Returns dB; short-circuits to 0 when gainDb ≈ 0.
   function peakingMagnitudeDb(freq, fc, gainDb, Q) {
     if (Math.abs(gainDb) < 0.001) return 0;
@@ -914,7 +914,7 @@
     const plotH = h - padTop - padBottom;
     if (plotW <= 0 || plotH <= 0) return;
 
-    // Dynamic Y-axis range — expand to fit the target curve if present
+    // Dynamic Y-axis range – expand to fit the target curve if present
     let dbMin = VIZ_DB_MIN;
     let dbMax = VIZ_DB_MAX;
     if (currentPresetTarget && currentPresetTarget.length === VIZ_CURVE_POINTS) {
@@ -1017,7 +1017,7 @@
     ctx.stroke();
     ctx.restore();
 
-    // Band markers — 5 px circles on the curve at each band frequency
+    // Band markers – 5 px circles on the curve at each band frequency
     ctx.save();
     ctx.fillStyle = colorAccent;
     for (let i = 0; i < NUM_BANDS; i++) {
@@ -1032,7 +1032,7 @@
     }
     ctx.restore();
 
-    // Ideal target curve (dashed) — shown when a preset with target data is active
+    // Ideal target curve (dashed) – shown when a preset with target data is active
     if (currentPresetTarget && currentPresetTarget.length === VIZ_CURVE_POINTS) {
       ctx.save();
       ctx.beginPath();
@@ -1074,12 +1074,12 @@
       ctx.textAlign = fc === VIZ_FREQ_MIN ? 'left' : fc === VIZ_FREQ_MAX ? 'right' : 'center';
       ctx.fillText(formatFreq(fc), x, padTop + plotH + 4);
     }
-    // Hz axis title — right of all freq labels
+    // Hz axis title – right of all freq labels
     ctx.textAlign = 'right';
     ctx.fillText('Hz', w - 4, padTop + plotH + 4);
     ctx.restore();
 
-    // Canvas legend — shown below the frequency axis when target is active
+    // Canvas legend – shown below the frequency axis when target is active
     if (currentPresetTarget && currentPresetTarget.length === VIZ_CURVE_POINTS) {
       const ly = padTop + plotH + 28;
       ctx.save();
@@ -1094,7 +1094,7 @@
       const tw1 = sw + sg + ctx.measureText(label1).width;
       const tw2 = sw + sg + ctx.measureText(label2).width;
       const lx = padLeft + (plotW - tw1 - si - tw2) / 2;
-      // Item 1 — solid accent line
+      // Item 1 – solid accent line
       ctx.strokeStyle = colorAccent;
       ctx.lineWidth = 2;
       ctx.globalAlpha = 1;
@@ -1106,7 +1106,7 @@
       ctx.fillStyle = colorText;
       ctx.globalAlpha = 0.6;
       ctx.fillText(label1, lx + sw + sg, ly);
-      // Item 2 — dashed target line
+      // Item 2 – dashed target line
       const lx2 = lx + tw1 + si;
       ctx.strokeStyle = colorText;
       ctx.lineWidth = 1.5;
@@ -1388,7 +1388,7 @@
       "Web Bluetooth is not currently supported by your browser. See <a href='https://github.com/jurf/fairbuds/blob/main/docs/web-bluetooth.md'>this guide</a> for more information.";
     document.getElementById("status").className = "error";
   } else {
-    log("Ready — click Connect to pair with your Fairbuds");
+    log("Ready – click Connect to pair with your Fairbuds");
   }
 
   // Info toggles
