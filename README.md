@@ -103,7 +103,7 @@ Don't read too much into the code. The AI reads a bit too much into instructions
 
 ### Measurements
 
-`RTINGS (main eq, ANC Off).csv` contains RTINGS measurement of the “Main” preset on the 5128. `SoundGuys (main eq, ANC Off).csv` contains SoundGuys measurement on the same preset and sim. These seem to be the best base for experimentation. Use the “JM-1 with Harman treble filter” target for best results with the `reconstructed.csv` signature to account for the Studio EQ.
+`5128 (ANC On).csv` averages the individual RTINGS measurements. `5128 (ANC Off).csv` combines SoundGuys with an average of the RTINGS ANC-off, Flat and Bass Boost traces. The separate RTINGS and SoundGuys presets make it easier to hear where the measurements disagree. The EQ and ANC labels are my best guesses from comparing the curves. The exports already account for the inferred EQ and use the “JM-1 with Harman treble filter” target.
 
 The rest are from DHRME on the 711 for use with the “AutoEq in-ear” target. The original labels are a bit of a mess. With ANC on, both “Studio” traces look like Main, and the two “Main” traces look like they were measured with different EQs. I relabeled them based on my best guess at which presets were active.
 
@@ -111,7 +111,7 @@ Some of these measurements are from AutoEq's database, the missing ones I prepro
 
 ### Presets
 
-My current favourite one is `presets/soundguys.txt`. I recommend you experiment with others, as it might depend on your firmware or hardware specifics.
+I recommend you experiment with the presets, as the results might depend on your firmware or hardware specifics.
 
 ### Q-values
 
@@ -134,7 +134,7 @@ cd AutoEq
 uv pip install -U -e .
 . .venv/bin/activate
 python -m autoeq \
-    --input-file="../measurements/RTINGS (main eq, ANC Off).csv" \
+    --input-file="../measurements/5128 (ANC Off).csv" \
     --output-dir="../results" \
     --target="targets/JM-1 with Harman treble filter.csv" \
     --max-gain=16 \

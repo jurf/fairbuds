@@ -56,27 +56,30 @@ TARGET_711 = Path(AUTOEQ_DIR, "targets", "AutoEq in-ear.csv")
 BASS_BOOST_711 = 8  # AutoEq default
 
 AVERAGE_5128_CONFIG = {
-    "measurement": "RTINGS and SoundGuys average (main eq, ANC Off)",
-    "signature": "main.csv",
     "target": TARGET_5128,
     "bass_boost": BASS_BOOST_5128 + BASS_BOOST,
 }
 
+REVIEWER_5128_MEASUREMENTS = {
+    "rtings_anc_on": "RTINGS (ANC On)",
+    "rtings_anc_off": "RTINGS (ANC Off)",
+    "soundguys_anc_off": "SoundGuys (ANC Off, inferred)",
+}
+
 CONFIGS = {
-    "presets/soundguys": {
-        "measurement": "SoundGuys (main eq, ANC Off)",
-        "signature": "main.csv",
-        "target": TARGET_5128,
-        "bass_boost": BASS_BOOST_5128 + BASS_BOOST,
-    },
-    "presets/rtings": {
-        "measurement": "RTINGS (main eq, ANC Off)",
-        "signature": "main.csv",
-        "target": TARGET_5128,
-        "bass_boost": BASS_BOOST_5128 + BASS_BOOST,
+    "presets/5128_avg": {
+        **AVERAGE_5128_CONFIG,
+        "measurement": "5128 (ANC Off)",
         "recommended": True,
     },
-    "presets/5128_avg": AVERAGE_5128_CONFIG,
+    "presets/5128_avg_anc": {
+        **AVERAGE_5128_CONFIG,
+        "measurement": "5128 (ANC On)",
+    },
+    **{
+        f"presets/{name}": {**AVERAGE_5128_CONFIG, "measurement": measurement}
+        for name, measurement in REVIEWER_5128_MEASUREMENTS.items()
+    },
     "presets/dhrme": {
         "measurement": "DHRME (ANC Off)",
         "target": TARGET_711,
@@ -87,21 +90,24 @@ CONFIGS = {
         "target": TARGET_711,
         "bass_boost": BASS_BOOST_711 + BASS_BOOST,
     },
-    "presets_app/soundguys": {
-        "measurement": "SoundGuys (main eq, ANC Off)",
-        "signature": "main.csv",
-        "target": TARGET_5128,
-        "bass_boost": BASS_BOOST_5128 + BASS_BOOST,
+    "presets_app/5128_avg": {
+        **AVERAGE_5128_CONFIG,
+        "measurement": "5128 (ANC Off)",
         "is_app": True,
     },
-    "presets_app/rtings": {
-        "measurement": "RTINGS (main eq, ANC Off)",
-        "signature": "main.csv",
-        "target": TARGET_5128,
-        "bass_boost": BASS_BOOST_5128 + BASS_BOOST,
+    "presets_app/5128_avg_anc": {
+        **AVERAGE_5128_CONFIG,
+        "measurement": "5128 (ANC On)",
         "is_app": True,
     },
-    "presets_app/5128_avg": {**AVERAGE_5128_CONFIG, "is_app": True},
+    **{
+        f"presets_app/{name}": {
+            **AVERAGE_5128_CONFIG,
+            "measurement": measurement,
+            "is_app": True,
+        }
+        for name, measurement in REVIEWER_5128_MEASUREMENTS.items()
+    },
     "presets_app/dhrme": {
         "measurement": "DHRME (ANC Off)",
         "target": TARGET_711,
